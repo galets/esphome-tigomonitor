@@ -1744,13 +1744,22 @@ void MasterCore::tick_(uint32_t now_ms) {
   if (ok && t.queries && req.cmd == master::CMD_POLL) {
     if (reply.payload.size() > 2) {
       std::string pkts;
-      master::for_each_poll_packet(reply.payload, [&](uint8_t type, uint16_t tuid, const uint8_t *, size_t n) {
+      std::vector<std::pair<uint16_t, std::string>> texts;
+      master::for_each_poll_packet(reply.payload, [&](uint8_t type, uint16_t tuid, const uint8_t *data, size_t n) {
         char buf[24];
         std::snprintf(buf, sizeof(buf), "%s%02X@%04X(%zu)", pkts.empty() ? "" : " ", type, tuid, n);
         pkts += buf;
+        if (type == 0x07 && n > 0) {
+          std::string s(reinterpret_cast<const char *>(data), n);
+          while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ')) s.pop_back();
+          if (!s.empty()) texts.push_back({tuid, std::move(s)});
+        }
       });
       if (!pkts.empty()) {
         LOGD("bus master: 0x0149 packets: %s", pkts.c_str());
+        for (const auto &tx : texts) {
+          LOGD("bus master: 0x0149 07@%04X: %s", tx.first, tx.second.c_str());
+        }
         if (t.st.polls > 30) t.last_live_pkt_ms = now_ms;
       }
     }

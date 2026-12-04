@@ -1030,7 +1030,11 @@ class Queries {
     return out;
   }
   const std::map<uint32_t, std::string> &last_read_answers() const { return last_read_answers_; }
-  void probe_info(uint16_t tuid, uint32_t now_ms) { add_(tuid, info, now_ms); }
+  void probe_info(uint16_t tuid, uint32_t now_ms) {
+    add_(tuid, tests, now_ms);
+    add_(tuid, info, now_ms);
+    add_(tuid, mppt, now_ms);
+  }
 
   Queries(uint32_t now_ms, bool writes) : writes_(writes), last_sent_ms_(now_ms - GAP_MS) {}
 
