@@ -403,7 +403,7 @@ void TigoMasterComponent::dump_config() {
   if (core_) {
     MasterStatus st = core_->status();
     if (st.fault != Fault::none || !st.detail.empty()) {
-      ESP_LOGCONFIG(TAG, "  Fault: %s (%s)", fault_text(st.fault), st.detail.c_str());
+      ESP_LOGCONFIG(TAG, "  Fault: %s (%s)", fault_name(st.fault), st.detail.c_str());
     }
     for (const auto &t : st.taps) {
       ESP_LOGCONFIG(TAG, "  TAP %04X: mac=%s state=%s key=%s nodes=%u rem=%us polls=%u timeouts=%u resyncs=%u",
