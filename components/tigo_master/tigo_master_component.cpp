@@ -57,7 +57,8 @@ void TigoMasterComponent::setup() {
   auto log = [](int prio, const std::string &msg) {
     if (prio <= 3) ESP_LOGE(TAG, "%s", msg.c_str());
     else if (prio == 4) ESP_LOGW(TAG, "%s", msg.c_str());
-    else ESP_LOGI(TAG, "%s", msg.c_str());
+    else if (prio <= 6) ESP_LOGI(TAG, "%s", msg.c_str());
+    else ESP_LOGD(TAG, "%s", msg.c_str());
   };
   core_ = std::make_unique<MasterCore>(
       port_.get(), log, [this](const char *d, size_t n) { on_bytes_(d, n); }, nullptr, gateway_id_,
@@ -424,6 +425,9 @@ void TigoMasterComponent::dump_config() {
         ESP_LOGCONFIG(TAG, "  TAP %04X queries: reads=%u not_taken=%u writes=%u answers=%u", t.id,
                       static_cast<unsigned>(t.sent_reads), static_cast<unsigned>(t.not_taken),
                       static_cast<unsigned>(t.sent_writes), static_cast<unsigned>(t.answers));
+        for (const auto &a : t.query_answers) {
+          ESP_LOGCONFIG(TAG, "  TAP %04X answer %04X: %s", t.id, a.first, a.second.c_str());
+        }
       }
     }
   }

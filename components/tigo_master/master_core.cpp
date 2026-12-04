@@ -17,6 +17,7 @@ using namespace esphome::tigo_monitor;
 #define LOGE(...) log_(3, __VA_ARGS__)
 #define LOGW(...) log_(4, __VA_ARGS__)
 #define LOGI(...) log_(6, __VA_ARGS__)
+#define LOGD(...) log_(7, __VA_ARGS__)
 using master::Bytes;
 using master::Frame;
 
@@ -1691,11 +1692,14 @@ void MasterCore::tick_(uint32_t now_ms) {
     bool is_write = req.payload[7] == '#' ||
                     (req.payload.size() > 14 && req.payload[7] == '^' &&
                      std::memcmp(req.payload.data() + 7, "^00Smrt_", 8) == 0);
+    uint16_t tuid = static_cast<uint16_t>(req.payload[5] << 8 | req.payload[6]);
+    std::string text(reinterpret_cast<const char *>(req.payload.data() + 7), req.payload.size() - 7);
+    while (!text.empty() && (text.back() == '\r' || text.back() == '\n')) text.pop_back();
     if (is_write) {
-      uint16_t tuid = static_cast<uint16_t>(req.payload[5] << 8 | req.payload[6]);
-      std::string text(reinterpret_cast<const char *>(req.payload.data() + 7), req.payload.size() - 7);
-      while (!text.empty() && (text.back() == '\r' || text.back() == '\n')) text.pop_back();
       LOGI("bus master: optimizer %04X write: %s (%s)", tuid, text.c_str(),
+           ok ? "accepted by TAP" : not_taken_ ? "not taken (0x0146)" : "no ack");
+    } else {
+      LOGD("bus master: optimizer %04X read: %s (%s)", tuid, text.c_str(),
            ok ? "accepted by TAP" : not_taken_ ? "not taken (0x0146)" : "no ack");
     }
   }
@@ -1730,6 +1734,17 @@ void MasterCore::tick_(uint32_t now_ms) {
     sync_pv_status_(t);
   }
   if (ok && t.queries && req.cmd == master::CMD_POLL) {
+    if (reply.payload.size() > 2) {
+      std::string pkts;
+      master::for_each_poll_packet(reply.payload, [&](uint8_t type, uint16_t tuid, const uint8_t *, size_t n) {
+        char buf[24];
+        std::snprintf(buf, sizeof(buf), "%s%02X@%04X(%zu)", pkts.empty() ? "" : " ", type, tuid, n);
+        pkts += buf;
+      });
+      if (!pkts.empty()) {
+        LOGD("bus master: 0x0149 packets: %s", pkts.c_str());
+      }
+    }
     uint32_t before = t.queries->answers();
     t.queries->on_poll_reply(reply.payload, now_ms);
     for (const auto &a : t.queries->take_asked())
@@ -1739,6 +1754,10 @@ void MasterCore::tick_(uint32_t now_ms) {
       LOGI("bus master: optimizer %04X: %s", a.first, a.second.c_str());
     if (t.queries->answers() != before) {
       std::lock_guard<std::mutex> lock(mu_);
+      t.st.query_answers.clear();
+      for (const auto &kv : t.queries->last_read_answers()) {
+        t.st.query_answers.push_back({static_cast<uint16_t>(kv.first >> 8), kv.second});
+      }
       for (const auto &kv : t.queries->setups()) {
         auto &s = setups_[kv.first];
         if (!kv.second.info.empty()) s.info = kv.second.info;

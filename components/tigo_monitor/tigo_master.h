@@ -1029,6 +1029,7 @@ class Queries {
     out.swap(read_answers_);
     return out;
   }
+  const std::map<uint32_t, std::string> &last_read_answers() const { return last_read_answers_; }
 
   Queries(uint32_t now_ms, bool writes) : writes_(writes), last_sent_ms_(now_ms - GAP_MS) {}
 
