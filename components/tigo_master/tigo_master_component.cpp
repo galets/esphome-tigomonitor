@@ -421,6 +421,9 @@ void TigoMasterComponent::dump_config() {
       if (!t.init_result.empty()) {
         ESP_LOGCONFIG(TAG, "  TAP %04X init: %s", t.id, t.init_result.c_str());
       }
+      if (!t.pv_session.empty()) {
+        ESP_LOGCONFIG(TAG, "  TAP %04X session: %s", t.id, t.pv_session.c_str());
+      }
       if (queries_) {
         ESP_LOGCONFIG(TAG, "  TAP %04X queries: reads=%u not_taken=%u writes=%u answers=%u", t.id,
                       static_cast<unsigned>(t.sent_reads), static_cast<unsigned>(t.not_taken),

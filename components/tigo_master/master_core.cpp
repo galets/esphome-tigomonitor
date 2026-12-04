@@ -1737,9 +1737,24 @@ void MasterCore::tick_(uint32_t now_ms) {
       LOGW("bus master: table: erased the TAP's table (%s)", ack < 0 ? "no ack; reading it back" : ack == 0 ? "done" : "refused");
     settle_table_job_(now_ms);
   }
-  if (req.cmd == master::CMD_SESSION && t.pv) {
-    t.pv->on_reply(req, ok, reply, now_ms);
-    sync_pv_status_(t);
+  if (req.cmd == master::CMD_SESSION) {
+    uint8_t val = req.payload.empty() ? 0 : req.payload[0];
+    uint8_t rep = (ok && !reply.payload.empty()) ? reply.payload[0] : 0xFF;
+    char sbuf[40];
+    if (ok) {
+      std::snprintf(sbuf, sizeof(sbuf), "%02X (reply %02X)", val, rep);
+    } else {
+      std::snprintf(sbuf, sizeof(sbuf), "%02X (no ack)", val);
+    }
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      t.st.pv_session = sbuf;
+    }
+    LOGI("bus master: PV session 0x0B00 %s", sbuf);
+    if (t.pv) {
+      t.pv->on_reply(req, ok, reply, now_ms);
+      sync_pv_status_(t);
+    }
   }
   if (ok && t.queries && req.cmd == master::CMD_POLL) {
     if (reply.payload.size() > 2) {

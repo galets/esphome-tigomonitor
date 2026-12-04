@@ -131,6 +131,7 @@ struct TapStatus {
   std::string key = "unread";
   std::string radio;        // last GatewayCfg summary (channel, PAN, map; key hidden)
   std::string init_result;  // last initialize_tap outcome (bypassed, provisioned, skipped)
+  std::string pv_session;   // last 0x0B00 PV session frame outcome
   std::vector<std::pair<uint16_t, std::string>> query_answers;  // cached automatic query answers per node
   // Telling it the other TAPs' networks (0xE1): "" before any try, then
   // "accepted (2 other TAPs)", a refusal's words, or why it waits.
