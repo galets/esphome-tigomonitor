@@ -1023,6 +1023,12 @@ class Queries {
     out.swap(asked_answers_);
     return out;
   }
+  // New or changed answers to the automatic QUERY_READS (!Version, !Info, !Smrt, etc.).
+  std::vector<std::pair<uint16_t, std::string>> take_read_answers() {
+    std::vector<std::pair<uint16_t, std::string>> out;
+    out.swap(read_answers_);
+    return out;
+  }
 
   Queries(uint32_t now_ms, bool writes) : writes_(writes), last_sent_ms_(now_ms - GAP_MS) {}
 
@@ -1147,10 +1153,18 @@ class Queries {
     else return;
     answers_++;
     remove_(tuid, k);
+    std::string clean_text = text;
+    while (!clean_text.empty() &&
+           (clean_text.back() == '\r' || clean_text.back() == '\n' || clean_text.back() == ' '))
+      clean_text.pop_back();
+    uint32_t key = (static_cast<uint32_t>(tuid) << 8) | static_cast<uint32_t>(k);
+    auto prev = last_read_answers_.find(key);
+    if (prev == last_read_answers_.end() || prev->second != clean_text) {
+      last_read_answers_[key] = clean_text;
+      read_answers_.push_back({tuid, clean_text});
+    }
     if (k == info || k == mppt) {
-      std::string t = text;
-      while (!t.empty() && (t.back() == '\r' || t.back() == '\n' || t.back() == ' ')) t.pop_back();
-      (k == info ? setups_[tuid].info : setups_[tuid].mppt) = t;
+      (k == info ? setups_[tuid].info : setups_[tuid].mppt) = clean_text;
     }
     if (k == info && f.size() > 8 && f[8] == "00") {
       if (writes_) add_(tuid, w255, now_ms);
@@ -1182,6 +1196,8 @@ class Queries {
   std::vector<Item> pending_;
   std::map<uint16_t, Setup> setups_;
   std::vector<std::pair<uint16_t, std::string>> asked_answers_;
+  std::vector<std::pair<uint16_t, std::string>> read_answers_;
+  std::map<uint32_t, std::string> last_read_answers_;
   std::map<uint16_t, uint32_t> heard_ms_;
   std::set<uint16_t> smart_written_;  // nodes sent the Smrt write this session
   uint32_t sent_reads_ = 0, sent_writes_ = 0, answers_ = 0;

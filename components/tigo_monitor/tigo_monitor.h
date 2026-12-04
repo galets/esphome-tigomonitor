@@ -237,6 +237,7 @@ struct NodeTableData {
   node_string checksum;        // CRC checksum
   int sensor_index = -1;       // ESPHome sensor index (-1 = unassigned)
   bool is_persistent = false;  // Whether this mapping should be saved to flash
+  int provisional_state = -1;  // -1 unknown, 1 provisional (0x8000 set), 0 joined (0x8000 cleared)
   
   // CCA-sourced metadata (optional, populated via HTTP query)
   node_string cca_label;          // Friendly name from CCA (e.g., "East Roof Panel 3")

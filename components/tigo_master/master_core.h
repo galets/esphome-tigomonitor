@@ -129,6 +129,8 @@ struct TapStatus {
   // (the one most of the read TAPs hold), different, unread, alone, or
   // factory (still on its factory settings, so no network and no key).
   std::string key = "unread";
+  std::string radio;        // last GatewayCfg summary (channel, PAN, map; key hidden)
+  std::string init_result;  // last initialize_tap outcome (bypassed, provisioned, skipped)
   // Telling it the other TAPs' networks (0xE1): "" before any try, then
   // "accepted (2 other TAPs)", a refusal's words, or why it waits.
   std::string known_networks;

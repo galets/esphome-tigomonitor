@@ -941,9 +941,8 @@ void TigoMonitorComponent::process_09_frame(const frame_string &frame) {
   frame_string node_id = frame.substr(18, 4);
   frame_string barcode = frame.substr(40, 6);
   
-  ESP_LOGD(TAG, "Frame 09 - Device Identity (IGNORED): addr=%s, node_id=%s, barcode=%s", 
+  ESP_LOGI(TAG, "Frame 09 (802.15.4 NetDiag check-in): addr=%s, node_id=%s, barcode=%s (table uses Frame 27 16-char address)", 
            addr.c_str(), node_id.c_str(), barcode.c_str());
-  ESP_LOGD(TAG, "Frame 09 barcodes are ignored - only Frame 27 (16-char) barcodes are used");
   
   // Frame 09 data is now completely ignored to prevent duplicate entries
   // Only Frame 27 long addresses (16-char) are used for device identification
@@ -999,10 +998,13 @@ void TigoMonitorComponent::process_27_frame(const frame_string &hex_frame, size_
                                             [&](const char *long_addr_buf, const char *addr_buf) {
     node_string long_addr(long_addr_buf);
     // A provisional entry (0x8000 set) is filed at the address its reports come from.
+    bool is_provisional = (addr_buf[0] >= '8' && addr_buf[0] <= '9') ||
+                          (addr_buf[0] >= 'A' && addr_buf[0] <= 'F') ||
+                          (addr_buf[0] >= 'a' && addr_buf[0] <= 'f');
     node_string addr = node_identity::without_provisional_bit(node_string(addr_buf));
     
-    ESP_LOGD(TAG, "Frame 27 - Device Identity: addr=%s, long_addr=%s", 
-             addr.c_str(), long_addr.c_str());
+    ESP_LOGD(TAG, "Frame 27 - Device Identity: addr=%s, long_addr=%s (%s)", 
+             addr.c_str(), long_addr.c_str(), is_provisional ? "provisional 0x8000" : "joined");
     
     // Find or create the entry, keep its CCA metadata with the barcode rather
     // than the short address (#74), and fold in any stale alias of the same
@@ -1040,6 +1042,22 @@ void TigoMonitorComponent::process_27_frame(const frame_string &hex_frame, size_
     }
     if (res.table_changed) table_changed = true;
     if (res.metadata_moved) dedup_merged = true;
+
+    if (NodeTableData *nt = find_node_by_addr(addr)) {
+      int new_prov = is_provisional ? 1 : 0;
+      if (nt->provisional_state != new_prov) {
+        if (nt->provisional_state == 1 && new_prov == 0) {
+          ESP_LOGI(TAG, "Frame 27: node %s (%s) completed wireless join (0x8000 cleared)",
+                   addr.c_str(), long_addr.c_str());
+        } else if (new_prov == 1) {
+          ESP_LOGI(TAG, "Frame 27: node %s (%s) is listed as provisional (awaiting wireless join)",
+                   addr.c_str(), long_addr.c_str());
+        } else {
+          ESP_LOGI(TAG, "Frame 27: node %s (%s) is joined", addr.c_str(), long_addr.c_str());
+        }
+        nt->provisional_state = new_prov;
+      }
+    }
 
     // Place (or move) any YAML sensors registered against this barcode onto
     // its now-confirmed address - independent of res.renumbered, since this

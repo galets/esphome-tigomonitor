@@ -151,6 +151,7 @@ template<class S> class FrameSplitter {
 
   uint32_t ends_without_start() const { return ends_without_start_; }
   uint32_t overflows() const { return overflows_; }
+  bool in_frame() const { return started_; }
 
  private:
   S buf_;
