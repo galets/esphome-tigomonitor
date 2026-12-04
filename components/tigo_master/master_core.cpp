@@ -1227,7 +1227,10 @@ bool MasterCore::transact(uint16_t dest, uint16_t cmd, const Bytes &payload, Fra
     int64_t polled = steady_ms();
     if (polled - polled_from > left + OVERRUN_SLACK_MS)
       note_pause_(static_cast<uint32_t>(polled - polled_from - left), polled);
-    if (n <= 0) break;
+    if (n <= 0) {
+      if (!all && !got && splitter_.in_frame() && std::chrono::steady_clock::now() < in_frame_cap) continue;
+      break;
+    }
     rx_total += static_cast<size_t>(n);
     if (on_rx_) {
       int64_t t0 = steady_ms();
