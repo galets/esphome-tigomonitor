@@ -1669,6 +1669,14 @@ void MasterCore::tick_(uint32_t now_ms) {
     t.st.sent_reads = t.queries->sent_reads();
     t.st.sent_writes = t.queries->sent_writes();
     t.st.answers = t.queries->answers();
+    if (!t.st.query_answers.empty() &&
+        (t.last_live_pkt_ms == 0 ? now_ms > 60000 : now_ms - t.last_live_pkt_ms > 60000) &&
+        now_ms - t.last_probe_ms >= 60000) {
+      t.last_probe_ms = now_ms;
+      for (const auto &qa : t.st.query_answers) {
+        t.queries->probe_info(qa.first, now_ms);
+      }
+    }
   }
   if (!req.cmd) return;  // nothing due: a lost TAP's window keeper waiting out a backoff
   // A provisioning check (dry run) only reads, and never builds the write:
@@ -1743,6 +1751,7 @@ void MasterCore::tick_(uint32_t now_ms) {
       });
       if (!pkts.empty()) {
         LOGD("bus master: 0x0149 packets: %s", pkts.c_str());
+        if (t.st.polls > 30) t.last_live_pkt_ms = now_ms;
       }
     }
     uint32_t before = t.queries->answers();

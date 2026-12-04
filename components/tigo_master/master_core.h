@@ -480,6 +480,8 @@ class MasterCore {
     esphome::tigo_monitor::master::JoinWatch join_watch;
     uint32_t sent_41_before = 0, sent_session_before = 0;  // from earlier Housekeepings
     uint32_t sent_broadcast_before = 0, sent_walk_pages_before = 0, walks_done_before = 0;
+    uint32_t last_live_pkt_ms = 0;
+    uint32_t last_probe_ms = 0;
     uint32_t targets_at_ms = 0;
     bool targets_empty = true;
     uint32_t timeouts_in_a_row = 0;
