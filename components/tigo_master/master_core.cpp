@@ -1696,6 +1696,11 @@ void MasterCore::tick_(uint32_t now_ms) {
   in_flight_ = &t;
   bool ok = transact(t.id, req.cmd, req.payload, reply, req.wait_ms ? req.wait_ms : REPLY_TIMEOUT_MS);
   in_flight_ = nullptr;
+  if (req.cmd == master::CMD_TUNNEL && req.payload.size() >= 11 && req.payload[3] == master::SUB_HOUSEKEEPING) {
+    uint16_t tuid = static_cast<uint16_t>(req.payload[5] << 8 | req.payload[6]);
+    uint8_t stream = req.payload[10];
+    LOGD("bus master: 0x0041 SetPgw stream %02X -> %04X (%s)", stream, tuid, ok ? "acked" : "no ack");
+  }
   if (req.cmd == master::CMD_TUNNEL && req.payload.size() > 7 && req.payload[3] == 0x06) {
     bool is_write = req.payload[7] == '#' ||
                     (req.payload.size() > 14 && req.payload[7] == '^' &&

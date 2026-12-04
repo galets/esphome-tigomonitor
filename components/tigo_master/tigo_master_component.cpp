@@ -326,7 +326,13 @@ void TigoMasterComponent::refresh_targets_() {
   uint32_t now = millis();
   for (const auto &d : monitor_->get_devices()) {
     if (d.last_update == 0 || now - d.last_update > 86400000UL) continue;
-    t.push_back(static_cast<uint16_t>(strtoul(d.addr.c_str(), nullptr, 16)));
+    uint16_t a = static_cast<uint16_t>(strtoul(d.addr.c_str(), nullptr, 16));
+    if (a > 0x0001 && std::find(t.begin(), t.end(), a) == t.end()) t.push_back(a);
+  }
+  for (const auto &n : monitor_->get_node_table()) {
+    if (n.provisional_state != 0 || n.addr.empty()) continue;
+    uint16_t a = static_cast<uint16_t>(strtoul(n.addr.c_str(), nullptr, 16));
+    if (a > 0x0001 && std::find(t.begin(), t.end(), a) == t.end()) t.push_back(a);
   }
   std::lock_guard<std::mutex> lock(targets_mu_);
   targets_ = std::move(t);
