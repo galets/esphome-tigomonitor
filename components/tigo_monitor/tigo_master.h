@@ -1059,6 +1059,29 @@ class Queries {
     add_(tuid, mppt, now_ms);
   }
 
+  // Probe optimizers that have been silent for 60s (while still awake, < ASLEEP_MS),
+  // backing off exponentially per optimizer so a dead daytime optimizer is retried
+  // without hammering nighttime arrays.
+  void probe_silent(uint32_t now_ms) {
+    for (const auto &kv : heard_ms_) {
+      uint16_t tuid = kv.first;
+      uint32_t elapsed = now_ms - kv.second;
+      if (elapsed < 60000 || elapsed >= ASLEEP_MS) {
+        probe_state_.erase(tuid);
+        continue;
+      }
+      auto it = probe_state_.find(tuid);
+      if (it == probe_state_.end()) {
+        it = probe_state_.emplace(tuid, ProbeState{kv.second + 60000, 60000}).first;
+      }
+      if (static_cast<int32_t>(now_ms - it->second.next_ms) >= 0) {
+        probe_info(tuid, now_ms);
+        it->second.interval_ms = std::min(it->second.interval_ms * 2, ASLEEP_MS);
+        it->second.next_ms = now_ms + it->second.interval_ms;
+      }
+    }
+  }
+
   Queries(uint32_t now_ms, bool writes) : writes_(writes), last_sent_ms_(now_ms - GAP_MS) {}
 
   static uint32_t retry_after_ms(uint32_t tries) {
@@ -1147,6 +1170,7 @@ class Queries {
       add_(tuid, info, now_ms);  // StartPWM can be 00 after a night unpowered
     }
     heard_ms_[tuid] = now_ms;
+    probe_state_.erase(tuid);
   }
 
   void answer_(uint16_t tuid, const std::string &text, uint32_t now_ms) {
@@ -1227,7 +1251,12 @@ class Queries {
   std::vector<std::pair<uint16_t, std::string>> asked_answers_;
   std::vector<std::pair<uint16_t, std::string>> read_answers_;
   std::map<uint32_t, std::string> last_read_answers_;
+  struct ProbeState {
+    uint32_t next_ms;
+    uint32_t interval_ms;
+  };
   std::map<uint16_t, uint32_t> heard_ms_;
+  std::map<uint16_t, ProbeState> probe_state_;
   std::set<uint16_t> smart_written_;  // nodes sent the Smrt write this session
   uint32_t sent_reads_ = 0, sent_writes_ = 0, answers_ = 0;
 };

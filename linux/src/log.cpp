@@ -20,6 +20,7 @@ static std::deque<LogLine> kept, kept_debug;
 static uint64_t next_seq = 1;
 
 void log_line(int prio, const char *fmt, ...) {
+  if (prio >= 7 && !g_verbose) return;
   char buf[1024];
   va_list ap;
   va_start(ap, fmt);

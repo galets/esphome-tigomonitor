@@ -1305,10 +1305,7 @@ void MasterCore::maybe_initialize_tap_(Tap &t) {
     return;
   }
   bool factory = is_factory_radio_(*t.radio);
-  int cur_profile = master::profile_for_map(t.radio->map);
-  bool bad_map = (cur_profile == 0);
-  bool profile_mismatch = (initialize_tap_.profile != 0 && cur_profile != initialize_tap_.profile);
-  if (!factory && !bad_map && !profile_mismatch) {
+  if (!factory) {
     LOGI("bus master: initialize_tap: TAP %04X is already initialized (channel %u); bypassing", t.id,
          static_cast<unsigned>(t.radio->channel));
     std::lock_guard<std::mutex> lock(mu_);
@@ -1334,28 +1331,16 @@ void MasterCore::maybe_initialize_tap_(Tap &t) {
     master::map_for_profile(p == 300 ? 24 : p == 120 ? 20 : p == 75 ? 14 : 12, block.map);
     block.keep_tap_profile = (p == 0);
     block.burden = t.st.discovery.node_count;
-    if (!factory) {
-      // Keep the active channel, PAN, and key so already-joined optimizers stay paired
-      // while repairing a non-standard/corrupted mesh map or applying a new profile.
-      block.keep_network = true;
-      block.shared_key = false;
-      block.channel = t.radio->channel;
-      block.pan = t.radio->pan;
-      block.key = t.radio->key;
+    block.channel = initialize_tap_.channel ? initialize_tap_.channel : master::channel_for({});
+    block.pan = initialize_tap_.pan ? initialize_tap_.pan : master::pan_for(t.mac, {});
+    if (initialize_tap_.has_key) {
+      block.key = initialize_tap_.key;
     } else {
-      block.channel = initialize_tap_.channel ? initialize_tap_.channel : master::channel_for({});
-      block.pan = initialize_tap_.pan ? initialize_tap_.pan : master::pan_for(t.mac, {});
-      if (initialize_tap_.has_key) {
-        block.key = initialize_tap_.key;
-      } else {
-        std::random_device rd;
-        block.key = master::key_from([&rd]() { return static_cast<uint8_t>(rd()); });
-      }
+      std::random_device rd;
+      block.key = master::key_from([&rd]() { return static_cast<uint8_t>(rd()); });
     }
     block.saved_by_store = master::saves_with_store(t.st.version);
-    LOGW("bus master: initialize_tap: TAP %04X %s (channel %u); provisioning %s", t.id,
-         factory ? "is on factory radio settings"
-                 : bad_map ? "has non-standard slot map" : "profile differs from config",
+    LOGW("bus master: initialize_tap: TAP %04X is on factory radio settings (channel %u); provisioning %s", t.id,
          static_cast<unsigned>(t.radio->channel), block.describe().c_str());
     t.st.init_result = "initializing: " + block.describe();
     start_table_job_(std::make_unique<master::ProvisionJob>(t.mac, block, /*reset=*/true, /*dry_run=*/false), t.id);
@@ -1370,11 +1355,12 @@ void MasterCore::maybe_initialize_period_(Tap &t) {
   std::lock_guard<std::mutex> lock(mu_);
   if (table_job_running_ || table_job_ || table_job_pending_) return;
   t.period_checked = true;
+  bool only_if_unset = (initialize_tap_.report_period == 0);
   uint8_t want = initialize_tap_.report_period ? initialize_tap_.report_period : 3;
   // If we already heard both period settings and they match, skip starting PeriodJob.
   if (t.period_0 >= 0 && t.period_1 >= 0) {
     bool unset = (t.period_0 == 0 || t.period_1 == 0);
-    bool mismatch = (initialize_tap_.report_period != 0 && (t.period_0 != want || t.period_1 != want));
+    bool mismatch = (!only_if_unset && (t.period_0 != want || t.period_1 != want));
     if (!unset && !mismatch) {
       LOGI("bus master: initialize_tap: TAP %04X report period already %d/%d; bypassing", t.id, t.period_0, t.period_1);
       return;
@@ -1382,7 +1368,7 @@ void MasterCore::maybe_initialize_period_(Tap &t) {
   }
   LOGW("bus master: initialize_tap: checking/setting TAP %04X report period to %s", t.id,
        master::period_code_text(want).c_str());
-  start_table_job_(std::make_unique<master::PeriodJob>(t.mac, want, /*dry_run=*/false), t.id);
+  start_table_job_(std::make_unique<master::PeriodJob>(t.mac, want, /*dry_run=*/false, only_if_unset), t.id);
 }
 
 // The opening asks each TAP for its settings once; one that didn't answer
@@ -1502,12 +1488,9 @@ void MasterCore::restart_taps_() {
     t->queries.reset();
     t->readdressed = false;
     t->timeouts_in_a_row = 0;
-    if (initialize_tap_.enabled) {
+    if (initialize_tap_.enabled && !t->init_checked) {
       t->config_read_sent = false;
       t->init_mac_asked = false;
-      t->init_checked = false;
-      t->period_0 = t->period_1 = -1;
-      t->period_checked = false;
       t->cfg_tries = 0;
       t->cfg_try_ms = 0;
       t->cfg_gave_up = false;
@@ -1871,11 +1854,10 @@ void MasterCore::tap_answered_(Tap &t) {
   t.known_due = true;  // it may have lost power, and its list with it
   t.known_tries = 0;
   t.known_next_ms = 0;
-  if (initialize_tap_.enabled) {
+  if (initialize_tap_.enabled && !t.init_checked) {
     std::lock_guard<std::mutex> lock(mu_);
     t.config_read_sent = false;
     t.init_mac_asked = false;
-    t.init_checked = false;
     t.cfg_gave_up = false;
     t.cfg_tries = 0;
     t.cfg_try_ms = 0;
@@ -2342,18 +2324,11 @@ void MasterCore::tick_(uint32_t now_ms) {
     t.st.turn_left_s = (t.housekeeping->turn_left_ms(now_ms) + 999) / 1000;
   }
   if (t.queries) {
+    t.queries->probe_silent(now_ms);
     std::lock_guard<std::mutex> lock(mu_);
     t.st.sent_reads = t.queries->sent_reads();
     t.st.sent_writes = t.queries->sent_writes();
     t.st.answers = t.queries->answers();
-    if (!t.st.query_answers.empty() &&
-        (t.last_live_pkt_ms == 0 ? now_ms > 60000 : now_ms - t.last_live_pkt_ms > 60000) &&
-        now_ms - t.last_probe_ms >= 60000) {
-      t.last_probe_ms = now_ms;
-      for (const auto &qa : t.st.query_answers) {
-        t.queries->probe_info(qa.first, now_ms);
-      }
-    }
   }
   if (!req.cmd) return;  // nothing due: a lost TAP's window keeper waiting out a backoff
   // A provisioning check (dry run) only reads, and never builds the write:
@@ -2485,25 +2460,13 @@ void MasterCore::tick_(uint32_t now_ms) {
   }
   if (ok && t.queries && req.cmd == master::CMD_POLL) {
     if (reply.payload.size() > 2) {
-      std::string pkts;
-      std::vector<std::pair<uint16_t, std::string>> texts;
       master::for_each_poll_packet(reply.payload, [&](uint8_t type, uint16_t tuid, const uint8_t *data, size_t n) {
-        char buf[24];
-        std::snprintf(buf, sizeof(buf), "%s%02X@%04X(%zu)", pkts.empty() ? "" : " ", type, tuid, n);
-        pkts += buf;
         if (type == 0x07 && n > 0) {
           std::string s(reinterpret_cast<const char *>(data), n);
           while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ')) s.pop_back();
-          if (!s.empty()) texts.push_back({tuid, std::move(s)});
+          if (!s.empty()) LOGV("bus master: 0x0149 07@%04X: %s", tuid, s.c_str());
         }
       });
-      if (!pkts.empty()) {
-        LOGVV("bus master: 0x0149 packets: %s", pkts.c_str());
-        for (const auto &tx : texts) {
-          LOGV("bus master: 0x0149 07@%04X: %s", tx.first, tx.second.c_str());
-        }
-        if (t.st.polls > 30) t.last_live_pkt_ms = now_ms;
-      }
     }
     uint32_t before = t.queries->answers();
     t.queries->on_poll_reply(reply.payload, now_ms);

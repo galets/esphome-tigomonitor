@@ -239,10 +239,6 @@ class TigoMasterComponent : public Component, public uart::UARTComponent {
   std::vector<uint16_t> fixed_taps_;
   bool startup_ = false, housekeeping_ = false, queries_ = false, writes_ = false, table_writes_ = false;
   MasterCore::InitializeTapConfig initialize_tap_;
-  // RAM-only backup of surviving records during TableRemove (no flash write).
-  std::mutex table_backup_mu_;
-  esphome::tigo_monitor::master::Bytes table_backup_mac_;
-  std::vector<esphome::tigo_monitor::master::TableRecord> table_backup_survivors_;
 
   std::unique_ptr<UartTransport> port_;
   std::unique_ptr<MasterCore> core_;

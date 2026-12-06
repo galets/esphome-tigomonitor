@@ -538,8 +538,6 @@ class MasterCore {
     esphome::tigo_monitor::master::JoinWatch join_watch;
     uint32_t sent_41_before = 0, sent_session_before = 0;  // from earlier Housekeepings
     uint32_t sent_broadcast_before = 0, sent_walk_pages_before = 0, walks_done_before = 0;
-    uint32_t last_live_pkt_ms = 0;
-    uint32_t last_probe_ms = 0;
     uint32_t targets_at_ms = 0;
     bool targets_empty = true;
     uint32_t timeouts_in_a_row = 0;
@@ -642,9 +640,8 @@ class MasterCore {
   static bool is_factory_radio_(const esphome::tigo_monitor::master::RadioBlock &b) {
     bool bad_channel = b.channel < esphome::tigo_monitor::master::CHANNEL_MIN ||
                        b.channel > esphome::tigo_monitor::master::CHANNEL_MAX;
-    bool factory_default = (b.channel == 20 && b.pan == 0x1234);
     bool zero_key = std::all_of(b.key.begin(), b.key.end(), [](uint8_t k) { return k == 0; });
-    return bad_channel || factory_default || zero_key;
+    return bad_channel && zero_key;
   }
   void maybe_initialize_tap_(Tap &t);
   void maybe_initialize_period_(Tap &t);

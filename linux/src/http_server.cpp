@@ -1549,7 +1549,7 @@ void HttpServer::routes_() {
     uint64_t next = 0;
     json lines = json::array();
     for (const LogLine &l : log_since(after, &next)) {
-      const char *level = l.prio <= 3 ? "error" : l.prio == 4 ? "warning" : l.prio == 7 ? "debug" : "info";
+      const char *level = l.prio <= 3 ? "error" : l.prio == 4 ? "warning" : l.prio >= 7 ? "debug" : "info";
       lines.push_back({{"seq", l.seq}, {"t", l.unix_ms}, {"level", level}, {"msg", l.msg}});
     }
     send_json(res, {{"lines", lines}, {"next", next}});

@@ -3276,12 +3276,12 @@ static void test_initialize_tap_rejects_multiple_taps() {
   }
 }
 
-static void test_initialize_tap_repairs_bad_map_keeping_network() {
+static void test_initialize_tap_leaves_nonstandard_map_alone() {
   MultiTap bus;
   bus.taps = {{0x1201, 1}};
-  mp::RadioBlock bad = radio(15, 0x4039, 0x30);
-  bad.map = {0x14, 0x03, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x1c, 0x03};
-  give_radio(bus, 0x1201, bad);
+  mp::RadioBlock custom = radio(15, 0x4039, 0x30);
+  custom.map = {0x14, 0x03, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x1c, 0x03};
+  give_radio(bus, 0x1201, custom);
   MasterCore core(&bus.port, nullptr, nullptr, nullptr, 0x1201, false, /*startup=*/false);
   MasterCore::InitializeTapConfig cfg;
   cfg.enabled = true;
@@ -3292,8 +3292,84 @@ static void test_initialize_tap_repairs_bad_map_keeping_network() {
   CHECK(t->cfg.channel == 15);
   CHECK(t->cfg.pan == 0x4039);
   CHECK(t->cfg.key[0] == 0x30);
-  CHECK(mp::profile_for_map(t->cfg.map) == 40);
+  CHECK(t->cfg.map == custom.map);
+  CHECK(!core.status().table_edit.active && !core.status().table_edit.finished);
   core.close();
+}
+
+static void test_initialize_tap_auto_period_keeps_nonzero() {
+  MultiTap bus;
+  bus.taps = {{0x1201, 1}};
+  bus.at(0x1201)->period[0] = 5;
+  bus.at(0x1201)->period[1] = 0;
+  give_radio(bus, 0x1201, radio(15, 0x4039, 0x30));
+  MasterCore core(&bus.port, nullptr, nullptr, nullptr, 0x1201, false, /*startup=*/false, /*housekeeping=*/true);
+  MasterCore::InitializeTapConfig cfg;
+  cfg.enabled = true;
+  core.set_initialize_tap(cfg);
+  CHECK(core.open());
+  run_for(core, 0, 20000, 50);
+  CHECK(bus.at(0x1201)->period[0] == 5);
+  CHECK(bus.at(0x1201)->period[1] == 3);
+  core.close();
+}
+
+static void test_queries_probe_silent_per_optimizer_with_backoff() {
+  mp::Queries q(/*now_ms=*/0, /*writes=*/false);
+  // Two optimizers heard at t=0; drain their initial queries.
+  auto make_poll = [](uint16_t a, uint16_t b) {
+    mp::Bytes p = {0x00, 0x7F, 0x00, 0x00, 0x00};
+    auto add_pkt = [&](uint16_t tuid) {
+      p.push_back(0x01);
+      p.push_back(static_cast<uint8_t>(tuid >> 8));
+      p.push_back(static_cast<uint8_t>(tuid & 0xFF));
+      p.push_back(0x00);
+      p.push_back(0x00);
+      p.push_back(0x00);
+      p.push_back(0x00);
+    };
+    if (a) add_pkt(a);
+    if (b) add_pkt(b);
+    return p;
+  };
+  // Feed 0x07 answers for all initial reads so pending_ is drained.
+  auto make_ans = [](uint16_t tuid, const char *txt) {
+    mp::Bytes p = {0x00, 0x7F, 0x00, 0x00, 0x00};
+    size_t len = std::char_traits<char>::length(txt);
+    p.push_back(0x07);
+    p.push_back(static_cast<uint8_t>(tuid >> 8));
+    p.push_back(static_cast<uint8_t>(tuid & 0xFF));
+    p.push_back(0x00);
+    p.push_back(0x00);
+    p.push_back(0x00);
+    p.push_back(static_cast<uint8_t>(len));
+    p.insert(p.end(), txt, txt + len);
+    return p;
+  };
+  for (uint16_t u : {0x0010, 0x0020}) {
+    for (const char *ans : {"Mnode 1", "!Tests 0", "!Info ok", "!Smrt 0", "!Mppt 0", "!ESO 0"}) {
+      q.on_poll_reply(make_ans(u, ans), 100);
+    }
+  }
+  uint8_t seq = 0;
+  // 0x0010 is heard again at t=50000 (awake), while 0x0020 stays silent since t=100.
+  q.on_poll_reply(make_poll(0x0010, 0), 50000);
+  // At t=65000: 0x0020 has been silent >60s (probed), 0x0010 only 15s (not probed).
+  q.probe_silent(65000);
+  // Drain due requests at t=65000..75000 and verify only 0x0020 is probed.
+  std::vector<uint16_t> probed_tuids;
+  for (uint32_t dt = 65000; dt <= 75000; dt += 1000) {
+    mp::Request r = q.due(dt, seq);
+    if (r.cmd && r.payload.size() >= 7) {
+      uint16_t u = static_cast<uint16_t>(r.payload[5] << 8 | r.payload[6]);
+      probed_tuids.push_back(u);
+    }
+  }
+  CHECK(!probed_tuids.empty());
+  for (uint16_t u : probed_tuids) CHECK(u == 0x0020);
+  // At t=50000 + 31*60000 (past ASLEEP_MS for both), neither is probed.
+  q.probe_silent(50000 + 31 * 60000);
+  CHECK(q.due(50000 + 31 * 60000 + 1000, seq).cmd == 0);
 }
 
 static void test_initialize_tap_sets_unset_period() {
@@ -3318,7 +3394,9 @@ int main() {
   test_initialize_tap_respects_overrides();
   test_initialize_tap_bypasses_initialized_tap();
   test_initialize_tap_rejects_multiple_taps();
-  test_initialize_tap_repairs_bad_map_keeping_network();
+  test_initialize_tap_leaves_nonstandard_map_alone();
+  test_initialize_tap_auto_period_keeps_nonzero();
+  test_queries_probe_silent_per_optimizer_with_backoff();
   test_initialize_tap_sets_unset_period();
   test_resort_failed_write_keeps_the_old_networks();
   test_resort_resume_with_joined_tables_stays_stopped();

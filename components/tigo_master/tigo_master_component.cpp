@@ -83,18 +83,6 @@ void TigoMasterComponent::setup() {
     core_->set_standby(takeover_s_, [this](const char *d, size_t n) { on_listen_(d, n); },
                        [this] { return learned_.entries(); });
   core_->set_table_writes(table_writes_);
-  core_->set_table_saved([this](const tigo_monitor::master::Bytes &mac,
-                                const std::vector<tigo_monitor::master::TableRecord> *survivors) {
-    std::lock_guard<std::mutex> lock(table_backup_mu_);
-    if (survivors == nullptr) {
-      table_backup_mac_.clear();
-      table_backup_survivors_.clear();
-    } else {
-      table_backup_mac_ = mac;
-      table_backup_survivors_ = *survivors;
-    }
-    return true;
-  });
   if (initialize_tap_.enabled) core_->set_initialize_tap(initialize_tap_);
   // The TAPs: the YAML's, else the ones saved; neither, the one at gateway_id.
   taps_pref_ = global_preferences->make_preference<TapsPref>(fnv1_hash("tigo_master_taps"));
@@ -329,11 +317,6 @@ void TigoMasterComponent::refresh_targets_() {
   for (const auto &d : monitor_->get_devices()) {
     if (d.last_update == 0 || now - d.last_update > 86400000UL) continue;
     uint16_t a = static_cast<uint16_t>(strtoul(d.addr.c_str(), nullptr, 16));
-    if (a > 0x0001 && std::find(t.begin(), t.end(), a) == t.end()) t.push_back(a);
-  }
-  for (const auto &n : monitor_->get_node_table()) {
-    if (n.provisional_state != 0 || n.addr.empty()) continue;
-    uint16_t a = static_cast<uint16_t>(strtoul(n.addr.c_str(), nullptr, 16));
     if (a > 0x0001 && std::find(t.begin(), t.end(), a) == t.end()) t.push_back(a);
   }
   std::lock_guard<std::mutex> lock(targets_mu_);
